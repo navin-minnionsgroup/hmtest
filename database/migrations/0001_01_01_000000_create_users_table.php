@@ -13,12 +13,18 @@ return new class extends Migration
     {
         Schema::create('users', function (Blueprint $table) {
             $table->id();
+            $table->foreignId('tenant_id')->nullable()->constrained()->nullOnDelete();
+            $table->boolean('is_saas_admin')->default(false);
+            $table->string('status', 20)->default('active');
             $table->string('name');
-            $table->string('email')->unique();
+            $table->string('email');
             $table->timestamp('email_verified_at')->nullable();
             $table->string('password');
             $table->rememberToken();
             $table->timestamps();
+            $table->softDeletes();
+            $table->unique(['tenant_id', 'email'], 'uq_users_tenant_email');
+            $table->index(['tenant_id', 'status'], 'idx_users_tenant_status');
         });
 
         Schema::create('password_reset_tokens', function (Blueprint $table) {

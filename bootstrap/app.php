@@ -12,7 +12,15 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        $middleware->alias([
+            'tenant' => \App\Modules\Core\Http\Middleware\ResolveTenantProperty::class,
+        ]);
+        $middleware->web(append: [
+            \App\Modules\Core\Http\Middleware\ResolveTenantProperty::class,
+        ]);
+        $middleware->validateCsrfTokens(except: [
+            'webhooks/*',
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

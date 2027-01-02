@@ -45,7 +45,7 @@
         </section>
 
         <section x-show="step === 4" x-cloak class="mt-6">
-            <p class="text-sm text-gray-600">For Phase 1, each room category gets a <strong>Standard Rate</strong> plan (room-only meal plan, refundable) priced from its base rate in step 2. Seasonal rates and restrictions are managed with rates in a later phase; the underlying tables already exist.</p>
+            <p class="text-sm text-gray-600">Each room category gets a <strong>Standard Rate</strong> plan (room-only meal plan, refundable) priced from its base rate in step 2. Nightly prices by date range, seasonal adjustments and booking restrictions (stop-sell, min/max stay, closed arrival/departure) are managed after setup in <strong>Rates Calendar</strong>.</p>
         </section>
 
         <section x-show="step === 5" x-cloak class="mt-6">

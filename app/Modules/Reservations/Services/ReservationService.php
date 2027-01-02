@@ -3,13 +3,17 @@
 namespace App\Modules\Reservations\Services;
 
 use App\Modules\Billing\Models\Folio;
-use App\Modules\Billing\Models\FolioItem;
 use App\Modules\Billing\Models\Payment;
+use App\Modules\Billing\Services\FolioService;
+use App\Modules\Billing\Services\PaymentService;
 use App\Modules\Guests\Models\Guest;
+use App\Modules\Housekeeping\Services\HousekeepingService;
+use App\Modules\Integrations\AiOSELL\Services\AiOSELLInventoryService;
 use App\Modules\Inventory\Services\AvailabilityService;
+use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Properties\Models\HotelProperty;
-use App\Modules\Rates\Models\RatePlanPrice;
 use App\Modules\Rates\Models\TaxRule;
+use App\Modules\Rates\Services\RateService;
 use App\Modules\Reservations\Models\Reservation;
 use App\Modules\Reservations\Models\ReservationGuest;
 use App\Modules\Reservations\Models\ReservationRoom;
@@ -86,7 +90,7 @@ class ReservationService
             ]);
 
             $folio = $this->createFolio($reservation, $guest->id, $userId);
-            app(\App\Modules\Billing\Services\FolioService::class)->addPrecomputedCharge(
+            app(FolioService::class)->addPrecomputedCharge(
                 $folio, 'room_charge',
                 "Room charges ({$pricing['nights']} night(s) × {$roomsCount} room(s))",
                 $pricing['nights'] * $roomsCount, $pricing['room_rate'], $pricing['total'], $pricing['tax'], $userId
@@ -154,11 +158,11 @@ class ReservationService
                 $item = $folio->items()->where('item_type', 'room_charge')->first();
                 if ($item) {
                     $item->update(['quantity' => $pricing['nights'] * $roomsCount, 'unit_amount' => $pricing['room_rate']]);
-                    app(\App\Modules\Billing\Services\FolioService::class)
+                    app(FolioService::class)
                         ->adjustCharge($item->fresh(), $pricing['total'], $pricing['tax']);
                 }
             }
-            app(\App\Modules\Billing\Services\FolioService::class)->syncReservationPayment($reservation->fresh());
+            app(FolioService::class)->syncReservationPayment($reservation->fresh());
             $this->history($reservation, $reservation->booking_status, $reservation->booking_status, 'Reservation modified.');
             $this->dispatchChannelSync($reservation->property_id);
             $this->notifyGuest('booking_modification', $reservation->fresh());
@@ -265,8 +269,8 @@ class ReservationService
                     // Occupancy and housekeeping readiness are separate concepts (§6/§12).
                     $rr->room->update(['occupancy_status' => 'available', 'housekeeping_status' => 'dirty']);
                     // Phase 3: raise a housekeeping cleaning task automatically.
-                    if (class_exists(\App\Modules\Housekeeping\Services\HousekeepingService::class)) {
-                        app(\App\Modules\Housekeeping\Services\HousekeepingService::class)
+                    if (class_exists(HousekeepingService::class)) {
+                        app(HousekeepingService::class)
                             ->createTaskForRoom($rr->room->fresh(), $reservation);
                     }
                 }
@@ -306,7 +310,7 @@ class ReservationService
         $folio ??= $reservation->folio;
         abort_unless($folio, 422, 'Reservation has no folio.');
 
-        return app(\App\Modules\Billing\Services\PaymentService::class)
+        return app(PaymentService::class)
             ->record($folio, $amount, $method, $reference, $userId);
     }
 
@@ -318,22 +322,24 @@ class ReservationService
         if ($nights < 1) {
             throw ValidationException::withMessages(['departure_date' => 'Departure must be at least one night after arrival.']);
         }
-        $rate = (float) ($data['room_rate'] ?? $roomType->base_rate);
-        if (! isset($data['room_rate']) && ! empty($data['rate_plan_id'])) {
-            $priceRow = RatePlanPrice::withoutGlobalScopes()
-                ->where('rate_plan_id', $data['rate_plan_id'])->where('room_type_id', $roomType->id)
-                ->whereDate('valid_from', '<=', $arrival->toDateString())
-                ->where(fn ($q) => $q->whereNull('valid_to')->orWhereDate('valid_to', '>=', $arrival->toDateString()))
-                ->latest('valid_from')->first();
-            if ($priceRow) {
-                $rate = (float) $priceRow->amount;
-            }
+        $ratePlans = app(RateService::class);
+        $ratePlanId = ! empty($data['rate_plan_id']) ? (int) $data['rate_plan_id'] : null;
+        if (isset($data['room_rate'])) {
+            // Explicit front-desk override: flat nightly rate, restrictions still apply.
+            $ratePlans->assertBookable($propertyId, $ratePlanId, $roomType->id, $arrival, $departure);
+            $rate = (float) $data['room_rate'];
+            $roomSubtotal = $rate * $roomsCount * $nights;
+        } else {
+            // Phase 7: per-night pricing (plan price or base rate, plus seasonal adjustments).
+            $priced = $ratePlans->priceStay($propertyId, $ratePlanId, $roomType, $arrival, $departure, $roomsCount);
+            $rate = $priced['average_rate'];
+            $roomSubtotal = $priced['room_subtotal'];
         }
         $baseCapacity = max(1, (int) $roomType->base_occupancy) * $roomsCount;
         $extraAdults = max(0, (int) ($data['adults'] ?? $roomType->base_occupancy) - $baseCapacity);
         $extraChildren = (int) ($data['children'] ?? 0);
         $extra = ($extraAdults * (float) $roomType->extra_adult_charge + $extraChildren * (float) $roomType->extra_child_charge) * $nights;
-        $roomSubtotal = $rate * $roomsCount * $nights + $extra;
+        $roomSubtotal += $extra;
         $discount = round((float) ($data['discount_amount'] ?? 0), 2);
         $taxable = max(0, $roomSubtotal - $discount);
 
@@ -422,7 +428,7 @@ class ReservationService
     private function notifyGuest(string $template, Reservation $reservation): void
     {
         try {
-            app(\App\Modules\Notifications\Services\NotificationService::class)
+            app(NotificationService::class)
                 ->notifyReservation($template, $reservation);
         } catch (\Throwable) {
             // Notifications are side-effects; the booking itself already succeeded.
@@ -432,8 +438,8 @@ class ReservationService
     /** Trigger AiOSELL inventory/rate sync after inventory-affecting changes (no-op when not configured). */
     private function dispatchChannelSync(int $propertyId): void
     {
-        if (class_exists(\App\Modules\Integrations\AiOSELL\Services\AiOSELLInventoryService::class)) {
-            app(\App\Modules\Integrations\AiOSELL\Services\AiOSELLInventoryService::class)
+        if (class_exists(AiOSELLInventoryService::class)) {
+            app(AiOSELLInventoryService::class)
                 ->dispatchInventorySyncForProperty($propertyId);
         }
     }

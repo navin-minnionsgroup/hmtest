@@ -19,5 +19,6 @@ class DatabaseSeeder extends Seeder
         $this->call(Phase2Seeder::class);
         $this->call(Phase3Seeder::class);
         $this->call(Phase6Seeder::class);
+        $this->call(Phase7Seeder::class);
     }
 }

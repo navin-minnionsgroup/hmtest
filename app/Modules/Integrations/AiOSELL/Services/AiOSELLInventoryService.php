@@ -2,14 +2,15 @@
 
 namespace App\Modules\Integrations\AiOSELL\Services;
 
+use App\Modules\Integrations\AiOSELL\Jobs\SyncInventoryJob;
+use App\Modules\Integrations\AiOSELL\Jobs\SyncRatesJob;
 use App\Modules\Integrations\AiOSELL\Models\AiOSELLConnection;
 use App\Modules\Integrations\AiOSELL\Models\AiOSELLMapping;
 use App\Modules\Integrations\AiOSELL\Models\AiOSELLSyncLog;
 use App\Modules\Inventory\Services\AvailabilityService;
 use App\Modules\Rates\Models\RatePlan;
-use App\Modules\Rates\Models\RatePlanPrice;
+use App\Modules\Rates\Services\RateService;
 use App\Modules\Rooms\Models\RoomType;
-use Carbon\Carbon;
 
 class AiOSELLInventoryService
 {
@@ -26,6 +27,7 @@ class AiOSELLInventoryService
                 $externalId = $this->externalId($connection, 'room_type', $type->id);
                 if (! $externalId) {
                     $skippedTypes++;
+
                     continue;
                 }
                 $from = now()->startOfDay();
@@ -37,6 +39,7 @@ class AiOSELLInventoryService
                 }
             }
             $result = $this->connections->client()->pushInventory($connection, $rows);
+
             return $this->finishLog($connection, $log, $result, ['skipped_room_types' => $skippedTypes, 'days' => $days], 'last_inventory_sync_at');
         } catch (\Throwable $e) {
             return $this->failLog($connection, $log, $e);
@@ -58,15 +61,15 @@ class AiOSELLInventoryService
                 $roomType = $plan->room_type_id ? RoomType::withoutGlobalScopes()->find($plan->room_type_id) : null;
                 for ($i = 0; $i < $days; $i++) {
                     $date = now()->startOfDay()->addDays($i);
-                    $price = RatePlanPrice::withoutGlobalScopes()
-                        ->where('rate_plan_id', $plan->id)->whereDate('valid_from', '<=', $date->toDateString())
-                        ->where(fn ($q) => $q->whereNull('valid_to')->orWhereDate('valid_to', '>=', $date->toDateString()))
-                        ->latest('valid_from')->first();
-                    $amount = $price ? (float) $price->amount : (float) ($roomType?->base_rate ?? 0);
+                    // Phase 7: channel rates honour plan prices + seasonal adjustments.
+                    $amount = $roomType
+                        ? app(RateService::class)->nightlyPrice($plan->property_id, $plan->id, $roomType, $date)
+                        : 0.0;
                     $rows[] = ['external_rate_plan_id' => $externalId, 'date' => $date->toDateString(), 'amount' => $amount];
                 }
             }
             $result = $this->connections->client()->pushRates($connection, $rows);
+
             return $this->finishLog($connection, $log, $result, ['days' => $days], 'last_rate_sync_at');
         } catch (\Throwable $e) {
             return $this->failLog($connection, $log, $e);
@@ -79,10 +82,10 @@ class AiOSELLInventoryService
         try {
             $connection = AiOSELLConnection::withoutGlobalScopes()->where('property_id', $propertyId)->first();
             if ($connection && $connection->isEnabled() && ($connection->sync_settings['auto_sync_inventory'] ?? false)) {
-                \App\Modules\Integrations\AiOSELL\Jobs\SyncInventoryJob::dispatch($connection->id)->afterCommit();
+                SyncInventoryJob::dispatch($connection->id)->afterCommit();
             }
             if ($connection && $connection->isEnabled() && ($connection->sync_settings['auto_sync_rates'] ?? false)) {
-                \App\Modules\Integrations\AiOSELL\Jobs\SyncRatesJob::dispatch($connection->id)->afterCommit();
+                SyncRatesJob::dispatch($connection->id)->afterCommit();
             }
         } catch (\Throwable) {
             // Channel sync must never break a front-desk operation.

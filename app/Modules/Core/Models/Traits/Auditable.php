@@ -23,7 +23,8 @@ trait Auditable
             }
         });
         static::deleted(function ($model) {
-            AuditService::log($model->trashed() ? 'deleted' : 'deleted', $model, self::auditableAttributes($model), null);
+            $action = method_exists($model, 'trashed') && $model->trashed() ? 'deleted' : 'force_deleted';
+            AuditService::log($action, $model, self::auditableAttributes($model), null);
         });
     }
 

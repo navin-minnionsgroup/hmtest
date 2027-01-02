@@ -64,7 +64,7 @@ class ReportService
         $inRange = $reservations->filter(fn ($r) => Carbon::parse($r->arrival_date)->between($from, $to));
         $cancelled = $inRange->where('booking_status', 'cancelled');
         $arrivingInRange = Reservation::withoutGlobalScopes()->where('property_id', $propertyId)
-            ->whereDate('arrival_date', 'between', [$from->toDateString(), $to->toDateString()])->get();
+            ->whereDate('arrival_date', '>=', $from->toDateString())->whereDate('arrival_date', '<=', $to->toDateString())->get();
 
         $bySource = $arrivingInRange
             ->groupBy('source')
@@ -84,7 +84,7 @@ class ReportService
             ->sortBy('date')->values();
 
         $invoices = Invoice::withoutGlobalScopes()->where('property_id', $propertyId)
-            ->where('invoice_type', 'tax_invoice')->whereDate('invoice_date', 'between', [$from->toDateString(), $to->toDateString()])->get();
+            ->where('invoice_type', 'tax_invoice')->whereDate('invoice_date', '>=', $from->toDateString())->whereDate('invoice_date', '<=', $to->toDateString())->get();
         $gst = [
             'taxable' => round((float) $invoices->sum('taxable_amount'), 2),
             'cgst' => round((float) $invoices->sum('cgst_amount'), 2),
@@ -94,7 +94,7 @@ class ReportService
         ];
 
         $expenses = Expense::withoutGlobalScopes()->where('property_id', $propertyId)->where('approval_status', 'approved')
-            ->whereDate('expense_date', 'between', [$from->toDateString(), $to->toDateString()])->get();
+            ->whereDate('expense_date', '>=', $from->toDateString())->whereDate('expense_date', '<=', $to->toDateString())->get();
 
         return [
             'from' => $from->toDateString(), 'to' => $to->toDateString(), 'days' => $rangeDays,
@@ -121,17 +121,17 @@ class ReportService
             'housekeeping_by_status' => HousekeepingTask::withoutGlobalScopes()->where('property_id', $propertyId)
                 ->whereBetween('created_at', [$from, $to])->get()->groupBy('status')->map->count(),
             'arrivals' => Reservation::withoutGlobalScopes()->with('guest')->where('property_id', $propertyId)
-                ->whereDate('arrival_date', 'between', [$from->toDateString(), $to->toDateString()])
+                ->whereDate('arrival_date', '>=', $from->toDateString())->whereDate('arrival_date', '<=', $to->toDateString())
                 ->whereIn('booking_status', ['pending', 'confirmed', 'checked_in'])->orderBy('arrival_date')->get(),
             'departures' => Reservation::withoutGlobalScopes()->with('guest')->where('property_id', $propertyId)
-                ->whereDate('departure_date', 'between', [$from->toDateString(), $to->toDateString()])
+                ->whereDate('departure_date', '>=', $from->toDateString())->whereDate('departure_date', '<=', $to->toDateString())
                 ->whereIn('booking_status', ['checked_in', 'checked_out'])->orderBy('departure_date')->get(),
             'in_house' => Reservation::withoutGlobalScopes()->with('guest')->where('property_id', $propertyId)
                 ->where('booking_status', 'checked_in')->get(),
             'ota_events' => AiOSELLEventLog::withoutGlobalScopes()->where('property_id', $propertyId)
                 ->where('direction', 'inbound')->whereBetween('created_at', [$from, $to])->count(),
             'ota_reservations' => Reservation::withoutGlobalScopes()->where('property_id', $propertyId)
-                ->where('source', 'aiosell')->whereDate('arrival_date', 'between', [$from->toDateString(), $to->toDateString()])->count(),
+                ->where('source', 'aiosell')->whereDate('arrival_date', '>=', $from->toDateString())->whereDate('arrival_date', '<=', $to->toDateString())->count(),
         ];
     }
 }

@@ -2,10 +2,6 @@
 
 namespace App\Providers;
 
-use App\Modules\Properties\Models\HotelProperty;
-use App\Modules\Properties\Policies\HotelPropertyPolicy;
-use App\Modules\Roles\Models\Role;
-use App\Modules\Roles\Policies\RolePolicy;
 use App\Modules\Billing\Models\Folio;
 use App\Modules\Billing\Models\Invoice;
 use App\Modules\Billing\Policies\BillingPolicy;
@@ -15,8 +11,18 @@ use App\Modules\Housekeeping\Models\HousekeepingTask;
 use App\Modules\Housekeeping\Policies\HousekeepingPolicy;
 use App\Modules\Maintenance\Models\MaintenanceTicket;
 use App\Modules\Maintenance\Policies\MaintenancePolicy;
+use App\Modules\Notifications\Services\Channels\LogSmsProvider;
+use App\Modules\Notifications\Services\Channels\LogWhatsAppProvider;
+use App\Modules\Notifications\Services\Channels\SmsProvider;
+use App\Modules\Notifications\Services\Channels\WhatsAppProvider;
+use App\Modules\Properties\Models\HotelProperty;
+use App\Modules\Properties\Policies\HotelPropertyPolicy;
+use App\Modules\Rates\Models\RatePlan;
+use App\Modules\Rates\Policies\RatePolicy;
 use App\Modules\Reservations\Models\Reservation;
 use App\Modules\Reservations\Policies\ReservationPolicy;
+use App\Modules\Roles\Models\Role;
+use App\Modules\Roles\Policies\RolePolicy;
 use App\Modules\Rooms\Models\Room;
 use App\Modules\Rooms\Policies\RoomPolicy;
 use Illuminate\Support\Facades\Gate;
@@ -30,12 +36,12 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(
-            \App\Modules\Notifications\Services\Channels\SmsProvider::class,
-            \App\Modules\Notifications\Services\Channels\LogSmsProvider::class
+            SmsProvider::class,
+            LogSmsProvider::class
         );
         $this->app->bind(
-            \App\Modules\Notifications\Services\Channels\WhatsAppProvider::class,
-            \App\Modules\Notifications\Services\Channels\LogWhatsAppProvider::class
+            WhatsAppProvider::class,
+            LogWhatsAppProvider::class
         );
     }
 
@@ -46,6 +52,7 @@ class AppServiceProvider extends ServiceProvider
     {
         Gate::policy(HotelProperty::class, HotelPropertyPolicy::class);
         Gate::policy(Room::class, RoomPolicy::class);
+        Gate::policy(RatePlan::class, RatePolicy::class);
         Gate::policy(Role::class, RolePolicy::class);
         Gate::policy(Reservation::class, ReservationPolicy::class);
         Gate::policy(Guest::class, GuestPolicy::class);

@@ -3,21 +3,24 @@
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Modules\Billing\Http\Controllers\BillingController;
-use App\Modules\Integrations\AiOSELL\Controllers\AiOSELLWebhookController;
-use App\Modules\Integrations\AiOSELL\Controllers\ChannelManagerController;
 use App\Modules\Billing\Http\Controllers\InvoiceController;
 use App\Modules\Expenses\Http\Controllers\ExpenseController;
 use App\Modules\FrontDesk\Http\Controllers\FrontDeskController;
-use App\Modules\Notifications\Http\Controllers\NotificationController;
-use App\Modules\Reports\Controllers\ReportController;
-use App\Modules\Restaurants\Http\Controllers\RestaurantController;
 use App\Modules\Guests\Http\Controllers\GuestController;
 use App\Modules\Housekeeping\Http\Controllers\HousekeepingController;
+use App\Modules\Integrations\AiOSELL\Controllers\AiOSELLWebhookController;
+use App\Modules\Integrations\AiOSELL\Controllers\ChannelManagerController;
 use App\Modules\Maintenance\Http\Controllers\MaintenanceController;
+use App\Modules\Notifications\Http\Controllers\NotificationController;
 use App\Modules\Properties\Http\Controllers\PropertyController;
+use App\Modules\Properties\Http\Controllers\WizardController;
+use App\Modules\Rates\Http\Controllers\RateCalendarController;
+use App\Modules\Rates\Http\Controllers\RatePlanController;
+use App\Modules\Rates\Http\Controllers\TaxRuleController;
+use App\Modules\Reports\Controllers\ReportController;
 use App\Modules\Reservations\Http\Controllers\CalendarController;
 use App\Modules\Reservations\Http\Controllers\ReservationController;
-use App\Modules\Properties\Http\Controllers\WizardController;
+use App\Modules\Restaurants\Http\Controllers\RestaurantController;
 use App\Modules\Roles\Http\Controllers\RoleController;
 use App\Modules\Rooms\Http\Controllers\RoomController;
 use App\Modules\Rooms\Http\Controllers\RoomTypeController;
@@ -152,6 +155,18 @@ Route::middleware('auth')->group(function () {
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
     Route::post('/notifications/reminders', [NotificationController::class, 'sendReminders'])->name('notifications.reminders');
 
+    // Phase 7 — rates & revenue: plans, nightly calendar, seasonal adjustments,
+    // restrictions (stop-sell/min-stay/CTA/CTD) enforced at booking, tax rules
+    Route::get('/rates/calendar', [RateCalendarController::class, 'index'])->name('rates.calendar');
+    Route::post('/rates/calendar/prices', [RateCalendarController::class, 'storePrice'])->name('rates.prices.store');
+    Route::delete('/rates/prices/{price}', [RateCalendarController::class, 'destroyPrice'])->name('rates.prices.destroy')->whereNumber('price');
+    Route::post('/rates/calendar/seasonal', [RateCalendarController::class, 'storeSeasonal'])->name('rates.seasonal.store');
+    Route::delete('/rates/seasonal/{seasonal}', [RateCalendarController::class, 'destroySeasonal'])->name('rates.seasonal.destroy')->whereNumber('seasonal');
+    Route::post('/rates/calendar/restrictions', [RateCalendarController::class, 'storeRestriction'])->name('rates.restrictions.store');
+    Route::delete('/rates/restrictions/{restriction}', [RateCalendarController::class, 'destroyRestriction'])->name('rates.restrictions.destroy')->whereNumber('restriction');
+    Route::resource('rate-plans', RatePlanController::class)->except(['show'])->parameters(['rate-plans' => 'plan']);
+    Route::resource('tax-rules', TaxRuleController::class)->except(['show']);
+
     Route::resource('rooms', RoomController::class)->except(['show']);
 
     Route::resource('room-types', RoomTypeController::class)->except(['show']);
@@ -160,21 +175,21 @@ Route::middleware('auth')->group(function () {
     Route::resource('roles', RoleController::class)->except(['show', 'destroy']);
 });
 
-
 Route::get('/health', function () {
     return response()->json([
-        'status' => 'server is healthy!!!'
+        'status' => 'server is healthy!!!',
     ], 200);
 });
 
 Route::get('/db', function () {
     try {
         DB::connection()->getPdo();
+
         return response()->json([
-            'status' => "db connected!!",
+            'status' => 'db connected!!',
             'database' => DB::connection()->getDatabaseName(),
         ], 200);
-    } catch (\Exception $e) {
+    } catch (Exception $e) {
         return response()->json([
             'status' => 'error',
             'message' => 'Database connection failed',
@@ -182,11 +197,11 @@ Route::get('/db', function () {
     }
 });
 
-
 Route::get('/clear-config', function () {
 
     Artisan::call('config:clear');
-    return nl2br("Config cleared:\n" . Artisan::output());
+
+    return nl2br("Config cleared:\n".Artisan::output());
 });
 
 // 2. Run Migrations
@@ -194,12 +209,14 @@ Route::get('/run-migrate', function () {
     abort_unless(request('key') === 'my-secret-key', 403, 'Unauthorized');
 
     Artisan::call('migrate', ['--force' => true]);
-    return nl2br("Migrations completed:\n" . Artisan::output());
+
+    return nl2br("Migrations completed:\n".Artisan::output());
 });
 
 // 3. Run Seeders
 Route::get('/run-seed', function () {
 
     Artisan::call('db:seed', ['--force' => true]);
-    return nl2br("Seeding completed:\n" . Artisan::output());
+
+    return nl2br("Seeding completed:\n".Artisan::output());
 });

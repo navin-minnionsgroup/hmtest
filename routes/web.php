@@ -22,6 +22,8 @@ use App\Modules\Roles\Http\Controllers\RoleController;
 use App\Modules\Rooms\Http\Controllers\RoomController;
 use App\Modules\Rooms\Http\Controllers\RoomTypeController;
 use App\Modules\Users\Http\Controllers\StaffController;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard');
@@ -156,4 +158,48 @@ Route::middleware('auth')->group(function () {
 
     Route::resource('staff', StaffController::class)->except(['show'])->parameters(['staff' => 'user']);
     Route::resource('roles', RoleController::class)->except(['show', 'destroy']);
+});
+
+
+Route::get('/health', function () {
+    return response()->json([
+        'status' => 'server is healthy!!!'
+    ], 200);
+});
+
+Route::get('/db', function () {
+    try {
+        DB::connection()->getPdo();
+        return response()->json([
+            'status' => "db connected!!",
+            'database' => DB::connection()->getDatabaseName(),
+        ], 200);
+    } catch (\Exception $e) {
+        return response()->json([
+            'status' => 'error',
+            'message' => 'Database connection failed',
+        ], 503);
+    }
+});
+
+
+Route::get('/clear-config', function () {
+
+    Artisan::call('config:clear');
+    return nl2br("Config cleared:\n" . Artisan::output());
+});
+
+// 2. Run Migrations
+Route::get('/run-migrate', function () {
+    abort_unless(request('key') === 'my-secret-key', 403, 'Unauthorized');
+
+    Artisan::call('migrate', ['--force' => true]);
+    return nl2br("Migrations completed:\n" . Artisan::output());
+});
+
+// 3. Run Seeders
+Route::get('/run-seed', function () {
+
+    Artisan::call('db:seed', ['--force' => true]);
+    return nl2br("Seeding completed:\n" . Artisan::output());
 });
